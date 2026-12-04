@@ -46,7 +46,13 @@ pico_enable_stdio_usb(POVdisc01 1)
 
 # Add the standard library to the build
 target_link_libraries(POVdisc01
-        pico_stdlib)
+    pico_stdlib
+    pico_cyw43_arch_lwip_threadsafe_background
+    )
+
+target_compile_definitions(POVdisc01 PRIVATE
+    DEFAULT_NTP_SERVER="pool.ntp.org"
+    )
 
 # Add the standard include files to the build
 target_include_directories(POVdisc01 PRIVATE
@@ -56,7 +62,8 @@ target_include_directories(POVdisc01 PRIVATE
 # Add any user requested libraries
 target_link_libraries(POVdisc01
     pico_stdlib
-    pico_cyw43_arch_none 
+    pico_cyw43_arch_lwip_threadsafe_background
+    pico_lwip_sntp
     )
 
 pico_add_extra_outputs(POVdisc01)
