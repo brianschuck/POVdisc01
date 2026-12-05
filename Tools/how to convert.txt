@@ -1,0 +1,2 @@
+Open a new terminal window in VSCode. ctrl/Shift +P. type "terminal"
+py Tools\convert_to_polar.py Tools\eagle2.png -o images\eagle2.h -n EAGLE2_IMAGE --hub-ratio 0.15 --preview Tools\eagle2_preview.png

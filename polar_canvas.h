@@ -17,7 +17,10 @@ public:
     void blit_polar_image(const RGB image[ANGLE_STEPS][NUM_VIRTUAL_RINGS]);
 
     // Samples even rings at deg1 and odd rings at (deg1 + 180) % 360
-    void sample_physical_blades(int deg1, RGB out_rings[NUM_VIRTUAL_RINGS]) const;
+    //void sample_physical_blades(int deg1, RGB out_rings[NUM_VIRTUAL_RINGS]) const;
+        // Samples Row 1 (even rings) at deg1 and Row 2 (odd rings) at deg2 independently
+    void sample_physical_blades(int deg1, int deg2, RGB out_rings[NUM_VIRTUAL_RINGS]) const;
+
 
 private:
     RGB grid_[ANGLE_STEPS][NUM_VIRTUAL_RINGS]{};

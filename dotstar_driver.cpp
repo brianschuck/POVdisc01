@@ -44,9 +44,26 @@ void DualDotStarDriver::show_interleaved(const RGB rings[NUM_VIRTUAL_RINGS], uin
     tx_buf1_[0] = 0x00000000;
     tx_buf2_[0] = 0x00000000;
 
+    // Radial brightness gain: scales inner ring (0) down to ~35% and outer ring (31) to 100%
+    // Adjust MIN_GAIN (0.25f to 0.50f) to match your center hub diameter
+    constexpr float MIN_GAIN = 0.35f;
+
+    auto scale_ring = [&](RGB c, int ring_idx) -> RGB {
+        float t = static_cast<float>(ring_idx) / (NUM_VIRTUAL_RINGS - 1);
+        float gain = MIN_GAIN + (1.0f - MIN_GAIN) * t;
+        return {
+            static_cast<uint8_t>(c.r * gain),
+            static_cast<uint8_t>(c.g * gain),
+            static_cast<uint8_t>(c.b * gain)
+        };
+    };
+
     for (int i = 0; i < NUM_LEDS_PER_ROW; ++i) {
-        tx_buf1_[i + 1] = pack_rbg(rings[i * 2],     brightness); // Inner-offset blade (0,2,4...)
-        tx_buf2_[i + 1] = pack_rbg(rings[i * 2 + 1], brightness); // Outer-offset blade (1,3,5...)
+        int r1_idx = i * 2;
+        int r2_idx = i * 2 + 1;
+
+        tx_buf1_[i + 1] = pack_rbg(scale_ring(rings[r1_idx], r1_idx), brightness);
+        tx_buf2_[i + 1] = pack_rbg(scale_ring(rings[r2_idx], r2_idx), brightness);
     }
 
     tx_buf1_[17] = 0xFFFFFFFF;
@@ -55,6 +72,7 @@ void DualDotStarDriver::show_interleaved(const RGB rings[NUM_VIRTUAL_RINGS], uin
     dma_channel_set_read_addr(dma1_, tx_buf1_, true);
     dma_channel_set_read_addr(dma2_, tx_buf2_, true);
 }
+
 
 void DualDotStarDriver::show_solid_status(RGB row1_led0) {
     RGB rings[NUM_VIRTUAL_RINGS]{};

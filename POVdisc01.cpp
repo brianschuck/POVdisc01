@@ -8,12 +8,17 @@
 #include "dotstar_driver.h"
 #include "polar_canvas.h"
 #include "scenes.h"
+#include "hardware/sync.h"
 
 constexpr uint ROW1_DATA = 2;
 constexpr uint ROW1_CLK  = 3;
 constexpr uint ROW2_DATA = 18;
 constexpr uint ROW2_CLK  = 19;
 constexpr uint HALL_PIN  = 5;
+// Fine-tune mechanical angle between Row 1 and Row 2 (180.0f = exact opposite)
+// Try 180.5f or 179.5f (or 0.25f steps) until vertical spokes & text edges are razor-straight!
+constexpr float ROW2_ANGLE_OFFSET_DEG = 360.0f;
+
 
 volatile uint32_t last_hall_us  = 0;
 volatile uint32_t rev_period_us = 0;
@@ -24,12 +29,18 @@ void on_hall_trigger(uint gpio, uint32_t events) {
         uint32_t dt  = now - last_hall_us;
         if (dt > 2000) {
             if (last_hall_us != 0 && dt < 1000000) {
-                rev_period_us = dt;
+                // Smooth period (75% previous + 25% new) to eliminate Hall sensor trigger jitter
+                if (rev_period_us == 0) {
+                    rev_period_us = dt;
+                } else {
+                    rev_period_us = (rev_period_us * 3 + dt) / 4;
+                }
             }
             last_hall_us = now;
         }
     }
 }
+
 
 volatile uint64_t ntp_base_epoch_sec = 0;
 volatile uint64_t ntp_sync_us        = 0;
@@ -57,7 +68,7 @@ time_t utc_to_us_eastern(uint64_t utc_sec) {
 }
 
 int main() {
-    stdio_init_all();
+    //stdio_init_all();
 
     DualDotStarDriver leds;
     leds.init(ROW1_DATA, ROW1_CLK, ROW2_DATA, ROW2_CLK);
@@ -74,7 +85,9 @@ int main() {
     ipaddr_aton("129.6.15.28",   &ntp2);
 
     bool wifi_ok = false;
+    bool wifi_active = false;
     if (cyw43_arch_init() == 0) {
+        wifi_active = true;
         cyw43_arch_enable_sta_mode();
         for (int attempt = 0; attempt < 3 && !wifi_ok; ++attempt) {
             int err = cyw43_arch_wifi_connect_timeout_ms(WIFI_SSID, WIFI_PASS, CYW43_AUTH_WPA2_AES_PSK, 10000);
@@ -99,37 +112,54 @@ int main() {
     DisplayState state;
     RGB physical_rings[NUM_VIRTUAL_RINGS]{};
     int last_rendered_deg = -1;
+    uint32_t last_time_update_ms = 0;
 
     while (true) {
-        uint32_t now_us  = time_us_32();
-        uint32_t period  = rev_period_us;
-        uint32_t elapsed = now_us - last_hall_us;
+        uint32_t irq_status = save_and_disable_interrupts();
+        uint32_t hall_us    = last_hall_us;
+        uint32_t period     = rev_period_us;
+        uint32_t now_us     = time_us_32();
+        restore_interrupts(irq_status);
+
+        uint32_t elapsed = (now_us >= hall_us) ? (now_us - hall_us) : 0;
         uint32_t now_ms  = to_ms_since_boot(get_absolute_time());
 
-        uint64_t utc = get_utc_epoch();
-        if (utc > 0) {
-            time_t local = utc_to_us_eastern(utc);
-            gmtime_r(&local, &state.local_time);
-            state.time_valid = true;
-        }
-        if (period > 0 && period < 1000000) {
-            state.rpm = 60000000UL / period;
-        }
+        if (now_ms - last_time_update_ms >= 100) {
+            last_time_update_ms = now_ms;
+            uint64_t utc = get_utc_epoch();
+            if (utc > 0) {
+                time_t local = utc_to_us_eastern(utc);
+                gmtime_r(&local, &state.local_time);
+                state.time_valid = true;
 
-        if (period > 0 && period < 500000 && elapsed < (period * 2)) {
-            int cw_deg = static_cast<int>(((elapsed % period) * 360ULL) / period);
-            int deg1   = (359 - cw_deg + 360) % 360;
-
-            // Only push a new DMA transfer when the rotor advances to a new degree
-            if (deg1 != last_rendered_deg) {
-                last_rendered_deg = deg1;
-                scenes.update(now_ms, deg1, state, canvas);
-                canvas.sample_physical_blades(deg1, physical_rings);
-                leds.show_interleaved(physical_rings, 14);
+                if (wifi_active) {
+                    cyw43_arch_deinit();
+                    wifi_active = false;
+                }
+            }
+            if (period > 0 && period < 1000000) {
+                state.rpm = 60000000UL / period;
             }
         }
 
-        else {
+        if (period > 0 && period < 500000 && elapsed < 500000) {
+            // 720 half-degree calculation for 0.5° Row 2 alignment, triggered at 360 steps (84us/step)
+            int cw_half1 = static_cast<int>(((elapsed % period) * 720ULL) / period);
+            int deg1     = (359 - (cw_half1 / 2) + 360) % 360;
+
+            if (deg1 != last_rendered_deg) {
+                last_rendered_deg = deg1;
+
+                // 360 = 180.0° | 361 = 180.5° | 359 = 179.5°
+                constexpr int ROW2_HALF_DEG_OFFSET = 361;
+                int cw_half2 = (cw_half1 + ROW2_HALF_DEG_OFFSET) % 720;
+                int deg2     = (359 - (cw_half2 / 2) + 360) % 360;
+
+                scenes.update(now_ms, deg1, state, canvas);
+                canvas.sample_physical_blades(deg1, deg2, physical_rings);
+                leds.show_interleaved(physical_rings, 18);
+            }
+        } else {
             if (state.time_valid) leds.show_solid_status({0, 255, 0});
             else if (wifi_ok)     leds.show_solid_status({0, 0, 255});
             else                  leds.show_solid_status({255, 0, 0});

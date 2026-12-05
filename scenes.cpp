@@ -1,21 +1,45 @@
 #include "scenes.h"
 #include <cstdio>
-#include "images/eagle2.h"
 
-constexpr uint32_t SCENE_DURATION_MS = 10000; // Rotate scene every 10 seconds
-constexpr int NUM_SCENES = 3;
+// --- 1. Include your converted polar image headers here ---
+#include "images/eagle2.h"
+#include "images/flyers.h"
+#include "images/phils.h"
+// #include "images/second_pic.h"
+// #include "images/third_pic.h"
+
+// Type alias for a pointer to a 360x32 Polar Image in Flash
+using PolarImagePtr = const RGB (*)[NUM_VIRTUAL_RINGS];
+
+// --- 2. Add each image array name to this list ---
+static constexpr PolarImagePtr GALLERY_IMAGES[] = {
+    EAGLE2_IMAGE,
+    FLYERS_IMAGE,
+    PHILS_IMAGE,
+    // SECOND_PIC_IMAGE,
+    // THIRD_PIC_IMAGE,
+};
+
+static constexpr size_t NUM_GALLERY_IMAGES = sizeof(GALLERY_IMAGES) / sizeof(GALLERY_IMAGES[0]);
+static constexpr uint32_t SCENE_DURATION_MS = 10000; // 10 seconds per scene
+static constexpr int NUM_SCENES = 3; // 0: Analog, 1: Digital+Date+RPM, 2: Image Gallery
 
 void SceneManager::update(uint32_t now_ms, int current_deg, const DisplayState& state, PolarCanvas& canvas) {
     if (now_ms - last_switch_ms_ >= SCENE_DURATION_MS) {
         last_switch_ms_ = now_ms;
+
+        // Advance to next gallery image each time we leave the image scene
+        if (current_scene_ == 2 && NUM_GALLERY_IMAGES > 0) {
+            gallery_index_ = (gallery_index_ + 1) % NUM_GALLERY_IMAGES;
+        }
+
         current_scene_ = (current_scene_ + 1) % NUM_SCENES;
     }
 
-    // Only redraw right when passing 0° (index pulse) so we never tear mid-text!
+    // Only redraw right at the 0-degree index mark to prevent mid-spin flicker
     if (current_deg > 2) return;
 
     if (current_scene_ == 0 || current_scene_ == 1) {
-        // Static clock scenes only need to redraw once per second (or on scene switch)
         if (current_scene_ == last_rendered_scene_ && state.local_time.tm_sec == last_rendered_sec_) {
             return;
         }
@@ -25,19 +49,19 @@ void SceneManager::update(uint32_t now_ms, int current_deg, const DisplayState& 
         if (current_scene_ == 0) render_analog_clock(state, canvas);
         else                     render_digital_clock(state, canvas);
     } else {
-        // Animated scene (Scene 2): update once per revolution at 0°
-        if (now_ms - last_anim_ms_ < 30) return;
-        last_anim_ms_ = now_ms;
-        last_rendered_scene_ = current_scene_;
-        render_custom_image_demo(now_ms, canvas);
+        // Only blit when entering Scene 2 or when gallery_index_ changes
+        if (current_scene_ == last_rendered_scene_ && static_cast<int>(gallery_index_) == last_rendered_gallery_idx_) {
+            return;
+        }
+        last_rendered_scene_       = current_scene_;
+        last_rendered_gallery_idx_ = static_cast<int>(gallery_index_);
+        render_gallery_image(canvas);
     }
 }
-
 
 void SceneManager::render_analog_clock(const DisplayState& state, PolarCanvas& canvas) {
     canvas.clear();
 
-    // Outer 32nd ring border + 5-minute tick marks
     canvas.draw_ring(31, {15, 15, 25});
     for (int m = 0; m < 60; ++m) {
         int deg = m * 6;
@@ -48,7 +72,6 @@ void SceneManager::render_analog_clock(const DisplayState& state, PolarCanvas& c
         }
     }
 
-    // 12 and 6 dial numerals
     canvas.draw_arc_text("12", 0, 14, 2, {180, 180, 255}, true);
     canvas.draw_arc_text("6", 180, 14, 2, {180, 180, 255}, false);
 
@@ -56,10 +79,9 @@ void SceneManager::render_analog_clock(const DisplayState& state, PolarCanvas& c
     int min_deg  = state.time_valid ? (state.local_time.tm_min * 6 + state.local_time.tm_sec / 10) : 0;
     int hour_deg = state.time_valid ? ((state.local_time.tm_hour % 12) * 30 + state.local_time.tm_min / 2) : 0;
 
-    // Hands drawn across 32 virtual rings
-    canvas.draw_spoke(hour_deg, 0, 16, 5, {255, 0, 0});   // Hour (Red)
-    canvas.draw_spoke(min_deg,  0, 24, 3, {0, 255, 0});   // Minute (Green)
-    canvas.draw_spoke(sec_deg,  0, 29, 1, {0, 120, 255}); // Second (Blue, razor-thin 1°)
+    canvas.draw_spoke(hour_deg, 0, 16, 5, {255, 0, 0});
+    canvas.draw_spoke(min_deg,  0, 24, 3, {0, 255, 0});
+    canvas.draw_spoke(sec_deg,  0, 29, 1, {0, 120, 255});
 }
 
 void SceneManager::render_digital_clock(const DisplayState& state, PolarCanvas& canvas) {
@@ -84,24 +106,15 @@ void SceneManager::render_digital_clock(const DisplayState& state, PolarCanvas& 
 
     snprintf(rpm_buf, sizeof(rpm_buf), "%4lu RPM", (unsigned long)state.rpm);
 
-    // Top arc: Time (Cyan) | Inner/Mid arc: Date (Green) | Bottom arc: RPM (Amber)
     canvas.draw_arc_text(time_buf, 0,   16, 2, {0, 220, 255}, true);
     canvas.draw_arc_text(date_buf, 0,    2, 2, {80, 255, 100}, true);
     canvas.draw_arc_text(rpm_buf,  180, 14, 2, {255, 160, 0}, false);
 }
 
-void SceneManager::render_custom_image_demo(uint32_t now_ms, PolarCanvas& canvas) {
-    // Placeholder showcasing all 32 virtual rings — replace with canvas.blit_polar_image(MY_IMAGE) later!
-    // canvas.clear();
-    // int shift = (now_ms / 40) % 360;
-    // for (int r = 0; r < NUM_VIRTUAL_RINGS; ++r) {
-    //     int deg = (r * 11 + shift) % 360;
-    //     uint8_t red   = static_cast<uint8_t>((r * 8) & 0xFF);
-    //     uint8_t green = static_cast<uint8_t>((255 - r * 8) & 0xFF);
-    //     uint8_t blue  = static_cast<uint8_t>(((r * 16) + 80) & 0xFF);
-    //     canvas.draw_spoke(deg, r, r, 12, {red, green, blue});
-    // }
-
-    canvas.blit_polar_image(EAGLE2_IMAGE);
-
+void SceneManager::render_gallery_image(PolarCanvas& canvas) {
+    if (NUM_GALLERY_IMAGES == 0) {
+        canvas.clear();
+        return;
+    }
+    canvas.blit_polar_image(GALLERY_IMAGES[gallery_index_]);
 }

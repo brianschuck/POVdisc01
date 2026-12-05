@@ -99,12 +99,13 @@ void PolarCanvas::blit_polar_image(const RGB image[ANGLE_STEPS][NUM_VIRTUAL_RING
     memcpy(grid_, image, sizeof(grid_));
 }
 
-void PolarCanvas::sample_physical_blades(int deg1, RGB out_rings[NUM_VIRTUAL_RINGS]) const {
+void PolarCanvas::sample_physical_blades(int deg1, int deg2, RGB out_rings[NUM_VIRTUAL_RINGS]) const {
     int d1 = (deg1 % ANGLE_STEPS + ANGLE_STEPS) % ANGLE_STEPS;
-    int d2 = (d1 + 180) % ANGLE_STEPS;
+    int d2 = (deg2 % ANGLE_STEPS + ANGLE_STEPS) % ANGLE_STEPS;
 
     for (int i = 0; i < NUM_LEDS_PER_ROW; ++i) {
         out_rings[i * 2]     = grid_[d1][i * 2];     // Row 1 (even virtual rings)
-        out_rings[i * 2 + 1] = grid_[d2][i * 2 + 1]; // Row 2 (odd virtual rings, 180° opposite)
+        out_rings[i * 2 + 1] = grid_[d2][i * 2 + 1]; // Row 2 (odd virtual rings)
     }
 }
+
