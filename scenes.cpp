@@ -1,5 +1,6 @@
 #include "scenes.h"
 #include <cstdio>
+#include "images/eagle2.h"
 
 constexpr uint32_t SCENE_DURATION_MS = 10000; // Rotate scene every 10 seconds
 constexpr int NUM_SCENES = 3;
@@ -91,13 +92,16 @@ void SceneManager::render_digital_clock(const DisplayState& state, PolarCanvas& 
 
 void SceneManager::render_custom_image_demo(uint32_t now_ms, PolarCanvas& canvas) {
     // Placeholder showcasing all 32 virtual rings — replace with canvas.blit_polar_image(MY_IMAGE) later!
-    canvas.clear();
-    int shift = (now_ms / 40) % 360;
-    for (int r = 0; r < NUM_VIRTUAL_RINGS; ++r) {
-        int deg = (r * 11 + shift) % 360;
-        uint8_t red   = static_cast<uint8_t>((r * 8) & 0xFF);
-        uint8_t green = static_cast<uint8_t>((255 - r * 8) & 0xFF);
-        uint8_t blue  = static_cast<uint8_t>(((r * 16) + 80) & 0xFF);
-        canvas.draw_spoke(deg, r, r, 12, {red, green, blue});
-    }
+    // canvas.clear();
+    // int shift = (now_ms / 40) % 360;
+    // for (int r = 0; r < NUM_VIRTUAL_RINGS; ++r) {
+    //     int deg = (r * 11 + shift) % 360;
+    //     uint8_t red   = static_cast<uint8_t>((r * 8) & 0xFF);
+    //     uint8_t green = static_cast<uint8_t>((255 - r * 8) & 0xFF);
+    //     uint8_t blue  = static_cast<uint8_t>(((r * 16) + 80) & 0xFF);
+    //     canvas.draw_spoke(deg, r, r, 12, {red, green, blue});
+    // }
+
+    canvas.blit_polar_image(EAGLE2_IMAGE);
+
 }
