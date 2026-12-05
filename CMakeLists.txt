@@ -29,13 +29,22 @@ set(PICO_BOARD pico_w CACHE STRING "Board type")
 include(pico_sdk_import.cmake)
 
 project(POVdisc01 C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+set(CMAKE_CXX_STANDARD 17)
 
 # Initialise the Raspberry Pi Pico SDK
 pico_sdk_init()
 
 # Add executable. Default name is the project name, version 0.1
 
-add_executable(POVdisc01 POVdisc01.cpp )
+add_executable(POVdisc01 
+    POVdisc01.cpp 
+    dotstar_driver.cpp
+    polar_canvas.cpp
+    scenes.cpp
+)
+
+pico_generate_pio_header(POVdisc01 ${CMAKE_CURRENT_LIST_DIR}/dotstar.pio)
 
 pico_set_program_name(POVdisc01 "POVdisc01")
 pico_set_program_version(POVdisc01 "0.1")
@@ -59,12 +68,13 @@ target_include_directories(POVdisc01 PRIVATE
         ${CMAKE_CURRENT_LIST_DIR}
 )
 
-# Add any user requested libraries
 target_link_libraries(POVdisc01
     pico_stdlib
+    hardware_pio
+    hardware_dma
     pico_cyw43_arch_lwip_threadsafe_background
     pico_lwip_sntp
-    )
+)
 
 pico_add_extra_outputs(POVdisc01)
 

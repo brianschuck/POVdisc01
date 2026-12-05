@@ -1,0 +1,31 @@
+.program dotstar
+.side_set 1
+
+; Shift out 32-bit words MSB-first.
+; Side-set pin = CLK, Out pin = DATA.
+.wrap_target
+    out pins, 1   side 0 [1] ; Output bit with CLK low (2 cycles)
+    nop           side 1 [1] ; Latch bit on CLK rising edge (2 cycles)
+.wrap
+
+% c-sdk {
+#include "hardware/clocks.h"
+
+static inline void dotstar_program_init(PIO pio, uint sm, uint offset, uint data_pin, uint clk_pin, float clk_div) {
+    pio_gpio_init(pio, data_pin);
+    pio_gpio_init(pio, clk_pin);
+
+    pio_sm_set_consecutive_pindirs(pio, sm, data_pin, 1, true);
+    pio_sm_set_consecutive_pindirs(pio, sm, clk_pin, 1, true);
+
+    pio_sm_config c = dotstar_program_get_default_config(offset);
+    sm_config_set_out_pins(&c, data_pin, 1);
+    sm_config_set_sideset_pins(&c, clk_pin);
+    sm_config_set_out_shift(&c, false, true, 32); // MSB-first, autopull at 32 bits
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX); // 8-word TX FIFO
+    sm_config_set_clkdiv(&c, clk_div);
+
+    pio_sm_init(pio, sm, offset, &c);
+    pio_sm_set_enabled(pio, sm, true);
+}
+%}
