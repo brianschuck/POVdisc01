@@ -15,7 +15,9 @@ class DualDotStarDriver {
 public:
     void init(uint r1_data, uint r1_clk, uint r2_data, uint r2_clk);
     // Sends ring 0,2,4... to Row 1 and ring 1,3,5... to Row 2 simultaneously via DMA
-    void show_interleaved(const RGB rings[NUM_VIRTUAL_RINGS], uint8_t brightness = 14);
+    //void show_interleaved(const RGB rings[NUM_VIRTUAL_RINGS], uint8_t brightness = 14);
+    void show_interleaved(const RGB rings[NUM_VIRTUAL_RINGS], uint8_t brightness = 14, uint32_t row2_delay_us = 0);
+
     void show_solid_status(RGB row1_led0);
 
 private:

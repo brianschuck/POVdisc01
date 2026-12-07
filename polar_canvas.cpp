@@ -62,12 +62,15 @@ void PolarCanvas::draw_ring(int ring, RGB color) {
     }
 }
 
-void PolarCanvas::draw_arc_text(const char* text, int center_deg, int inner_ring, int deg_per_col, RGB color, bool top_arc) {
+void PolarCanvas::draw_arc_text(const char* text, int center_deg, int inner_ring,
+                                int deg_per_col, int height_rings, int char_gap_cols,
+                                RGB color, bool top_arc) {
     int len = static_cast<int>(strlen(text));
-    if (len == 0) return;
+    if (len == 0 || height_rings <= 0) return;
 
-    int total_cols = len * 6 - 1;
-    int total_span = total_cols * deg_per_col;
+    int stride_cols = 5 + char_gap_cols;
+    int total_cols  = len * stride_cols - char_gap_cols;
+    int total_span  = total_cols * deg_per_col;
 
     // Top arc reads clockwise (increasing angle); bottom arc reads counterclockwise (decreasing angle)
     int start_deg = top_arc ? (center_deg - total_span / 2) : (center_deg + total_span / 2);
@@ -80,20 +83,23 @@ void PolarCanvas::draw_arc_text(const char* text, int center_deg, int inner_ring
             uint8_t bits = FONT5X7[idx][col];
             for (int step = 0; step < deg_per_col; ++step) {
                 int deg = start_deg + dir * (cursor * deg_per_col + step);
-                for (int row = 0; row < 7; ++row) {
-                    if (bits & (1 << row)) {
-                        // Top arc: row 0 (top of letter) is outer ring; Bottom arc: row 0 is inner ring
-                        int ring = top_arc ? (inner_ring + (6 - row) * 2) : (inner_ring + row * 2);
+                for (int h = 0; h < height_rings; ++h) {
+                    int font_row = (h * 7) / height_rings;
+                    if (bits & (1 << font_row)) {
+                        int ring = top_arc
+                            ? (inner_ring + (height_rings - 1 - h))
+                            : (inner_ring + h);
                         set_pixel(deg, ring, color);
-                        set_pixel(deg, ring + 1, color); // 2 virtual rings thick = 1 full LED height
                     }
                 }
             }
             cursor++;
         }
-        cursor++; // 1-column letter spacing
+        cursor += char_gap_cols;
     }
 }
+
+
 
 void PolarCanvas::blit_polar_image(const RGB image[ANGLE_STEPS][NUM_VIRTUAL_RINGS]) {
     memcpy(grid_, image, sizeof(grid_));

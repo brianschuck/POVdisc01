@@ -20,26 +20,27 @@ constexpr uint HALL_PIN  = 5;
 constexpr float ROW2_ANGLE_OFFSET_DEG = 360.0f;
 
 
-volatile uint32_t last_hall_us  = 0;
-volatile uint32_t rev_period_us = 0;
+volatile uint32_t last_hall_us      = 0;
+volatile uint32_t filtered_period_us = 0;
 
 void on_hall_trigger(uint gpio, uint32_t events) {
     if (gpio == HALL_PIN) {
         uint32_t now = time_us_32();
         uint32_t dt  = now - last_hall_us;
-        if (dt > 2000) {
-            if (last_hall_us != 0 && dt < 1000000) {
-                // Smooth period (75% previous + 25% new) to eliminate Hall sensor trigger jitter
-                if (rev_period_us == 0) {
-                    rev_period_us = dt;
+        if (dt > 5000) { // Debounce (< 12,000 RPM)
+            if (last_hall_us != 0 && dt < 500000) {
+                if (filtered_period_us == 0) {
+                    filtered_period_us = dt;
                 } else {
-                    rev_period_us = (rev_period_us * 3 + dt) / 4;
+                    // Smooth out Hall sensor jitter (7/8 old + 1/8 new)
+                    filtered_period_us = (filtered_period_us * 7 + dt) >> 3;
                 }
             }
             last_hall_us = now;
         }
     }
 }
+
 
 
 volatile uint64_t ntp_base_epoch_sec = 0;
@@ -114,50 +115,49 @@ int main() {
     int last_rendered_deg = -1;
     uint32_t last_time_update_ms = 0;
 
-    while (true) {
-        uint32_t irq_status = save_and_disable_interrupts();
-        uint32_t hall_us    = last_hall_us;
-        uint32_t period     = rev_period_us;
-        uint32_t now_us     = time_us_32();
-        restore_interrupts(irq_status);
+    bool wifi_shut_down = false;
+    int last_half_step = -1;
 
-        uint32_t elapsed = (now_us >= hall_us) ? (now_us - hall_us) : 0;
+    while (true) {
+        uint32_t hall_t0 = last_hall_us;
+        uint32_t period  = filtered_period_us;
+        uint32_t now_us  = time_us_32();
+        uint32_t elapsed = now_us - hall_t0;
         uint32_t now_ms  = to_ms_since_boot(get_absolute_time());
 
-        if (now_ms - last_time_update_ms >= 100) {
-            last_time_update_ms = now_ms;
-            uint64_t utc = get_utc_epoch();
-            if (utc > 0) {
-                time_t local = utc_to_us_eastern(utc);
-                gmtime_r(&local, &state.local_time);
-                state.time_valid = true;
+        uint64_t utc = get_utc_epoch();
+        if (utc > 0) {
+            time_t local = utc_to_us_eastern(utc);
+            gmtime_r(&local, &state.local_time);
+            state.time_valid = true;
 
-                if (wifi_active) {
-                    cyw43_arch_deinit();
-                    wifi_active = false;
-                }
-            }
-            if (period > 0 && period < 1000000) {
-                state.rpm = 60000000UL / period;
+            // Shut down Wi-Fi once NTP time is acquired so background IRQs never cause display shake!
+            if (wifi_ok && !wifi_shut_down) {
+                cyw43_arch_deinit();
+                wifi_shut_down = true;
             }
         }
 
-        if (period > 0 && period < 500000 && elapsed < 500000) {
-            // 720 half-degree calculation for 0.5° Row 2 alignment, triggered at 360 steps (84us/step)
-            int cw_half1 = static_cast<int>(((elapsed % period) * 720ULL) / period);
-            int deg1     = (359 - (cw_half1 / 2) + 360) % 360;
+        if (period > 0 && period < 500000) {
+            state.rpm = 60000000UL / period;
+        }
+
+        if (period > 0 && period < 500000 && elapsed < (period * 2)) {
+            int cw_deg = static_cast<int>(((elapsed % period) * 360ULL) / period);
+            int deg1   = (359 - cw_deg + 360) % 360;
 
             if (deg1 != last_rendered_deg) {
                 last_rendered_deg = deg1;
 
-                // 360 = 180.0° | 361 = 180.5° | 359 = 179.5°
-                constexpr int ROW2_HALF_DEG_OFFSET = 361;
-                int cw_half2 = (cw_half1 + ROW2_HALF_DEG_OFFSET) % 720;
-                int deg2     = (359 - (cw_half2 / 2) + 360) % 360;
+                // If Row 2 is +180.5° (or -179.5°) from Row 1:
+                // Use deg2 = (deg1 + 180) % 360 with delay = period / 720 (+0.5°)
+                // OR if Row 2 is at +179.5°, use deg2 = (deg1 + 179) % 360 with delay = period / 720
+                int deg2 = (deg1 + 180) % 360;
+                uint32_t half_deg_us = period / 720; // ~42 µs = exact 0.5° stagger
 
                 scenes.update(now_ms, deg1, state, canvas);
                 canvas.sample_physical_blades(deg1, deg2, physical_rings);
-                leds.show_interleaved(physical_rings, 18);
+                leds.show_interleaved(physical_rings, 18, half_deg_us);
             }
         } else {
             if (state.time_valid) leds.show_solid_status({0, 255, 0});
@@ -166,4 +166,5 @@ int main() {
             sleep_ms(50);
         }
     }
+
 }

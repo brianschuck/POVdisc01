@@ -62,6 +62,7 @@ void SceneManager::update(uint32_t now_ms, int current_deg, const DisplayState& 
 void SceneManager::render_analog_clock(const DisplayState& state, PolarCanvas& canvas) {
     canvas.clear();
 
+    // Outer 32nd ring border + 5-minute tick marks
     canvas.draw_ring(31, {15, 15, 25});
     for (int m = 0; m < 60; ++m) {
         int deg = m * 6;
@@ -72,16 +73,17 @@ void SceneManager::render_analog_clock(const DisplayState& state, PolarCanvas& c
         }
     }
 
-    canvas.draw_arc_text("12", 0, 14, 2, {180, 180, 255}, true);
-    canvas.draw_arc_text("6", 180, 14, 2, {180, 180, 255}, false);
+    // 10-ring-tall 12 and 6 dial numerals
+    canvas.draw_arc_text("12", 0,   16, 3, 10, 2, {180, 180, 255}, true);
+    canvas.draw_arc_text("6",  180, 16, 3, 10, 2, {180, 180, 255}, false);
 
     int sec_deg  = state.time_valid ? (state.local_time.tm_sec * 6) : 0;
     int min_deg  = state.time_valid ? (state.local_time.tm_min * 6 + state.local_time.tm_sec / 10) : 0;
     int hour_deg = state.time_valid ? ((state.local_time.tm_hour % 12) * 30 + state.local_time.tm_min / 2) : 0;
 
-    canvas.draw_spoke(hour_deg, 0, 16, 5, {255, 0, 0});
-    canvas.draw_spoke(min_deg,  0, 24, 3, {0, 255, 0});
-    canvas.draw_spoke(sec_deg,  0, 29, 1, {0, 120, 255});
+    canvas.draw_spoke(hour_deg, 0, 16, 5, {255, 0, 0});   // Hour (Red)
+    canvas.draw_spoke(min_deg,  0, 24, 3, {0, 255, 0});   // Minute (Green)
+    canvas.draw_spoke(sec_deg,  0, 29, 1, {0, 120, 255}); // Second (Blue)
 }
 
 void SceneManager::render_digital_clock(const DisplayState& state, PolarCanvas& canvas) {
@@ -104,12 +106,18 @@ void SceneManager::render_digital_clock(const DisplayState& state, PolarCanvas& 
         snprintf(date_buf, sizeof(date_buf), "SYNCING");
     }
 
-    snprintf(rpm_buf, sizeof(rpm_buf), "%4lu RPM", (unsigned long)state.rpm);
+    snprintf(rpm_buf, sizeof(rpm_buf), "%lu RPM", (unsigned long)state.rpm);
 
-    canvas.draw_arc_text(time_buf, 0,   16, 2, {0, 220, 255}, true);
-    canvas.draw_arc_text(date_buf, 0,    2, 2, {80, 255, 100}, true);
-    canvas.draw_arc_text(rpm_buf,  180, 14, 2, {255, 160, 0}, false);
+    // Top outer arc (rings 19..29): Time (Cyan) — 11 rings tall, 3°/col, 2-col gap
+    canvas.draw_arc_text(time_buf, 0,   19, 3, 11, 2, {0, 220, 255}, true);
+
+    // Top inner arc (rings 9..15): Date (Green) — 7 rings tall, 4°/col, 2-col gap
+    canvas.draw_arc_text(date_buf, 0,    9, 4,  7, 2, {80, 255, 100}, true);
+
+    // Bottom outer arc (rings 18..28): RPM (Amber) — 11 rings tall, 3°/col, 2-col gap
+    canvas.draw_arc_text(rpm_buf,  180, 18, 3, 11, 2, {255, 160, 0}, false);
 }
+
 
 void SceneManager::render_gallery_image(PolarCanvas& canvas) {
     if (NUM_GALLERY_IMAGES == 0) {
