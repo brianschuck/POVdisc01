@@ -37,6 +37,26 @@ uint32_t DualDotStarDriver::pack_rbg(RGB c, uint8_t brightness) const {
     return (header << 24) | (uint32_t(c.r) << 16) | (uint32_t(c.b) << 8) | uint32_t(c.g);
 }
 
+namespace {
+    // Integer scale (0..256) from ring 0 (center) to ring 31 (outer edge).
+    // TUNE THESE NUMBERS: 64 = 25% brightness at center, ramping smoothly to 256 (100%) at outer rim.
+    constexpr uint16_t RING_SCALE[NUM_VIRTUAL_RINGS] = {
+         20,  32,  76,  82,  89,  95, 101, 107,
+        114, 120, 126, 132, 138, 145, 151, 157,
+        163, 169, 176, 182, 188, 194, 200, 207,
+        213, 219, 225, 231, 238, 244, 250, 256
+    };
+
+    inline RGB scale_rgb(RGB c, uint16_t scale) {
+        return {
+            static_cast<uint8_t>((c.r * scale) >> 8),
+            static_cast<uint8_t>((c.g * scale) >> 8),
+            static_cast<uint8_t>((c.b * scale) >> 8)
+        };
+    }
+}
+
+
 void DualDotStarDriver::show_interleaved(const RGB rings[NUM_VIRTUAL_RINGS], uint8_t brightness, uint32_t row2_delay_us) {
     dma_channel_wait_for_finish_blocking(dma1_);
     dma_channel_wait_for_finish_blocking(dma2_);
@@ -45,9 +65,12 @@ void DualDotStarDriver::show_interleaved(const RGB rings[NUM_VIRTUAL_RINGS], uin
     tx_buf2_[0] = 0x00000000;
 
     for (int i = 0; i < NUM_LEDS_PER_ROW; ++i) {
-        tx_buf1_[i + 1] = pack_rbg(rings[i * 2],     brightness); // Row 1 (even rings)
-        tx_buf2_[i + 1] = pack_rbg(rings[i * 2 + 1], brightness); // Row 2 (odd rings)
+        int r1 = i * 2;
+        int r2 = i * 2 + 1;
+        tx_buf1_[i + 1] = pack_rbg(scale_rgb(rings[r1], RING_SCALE[r1]), brightness);
+        tx_buf2_[i + 1] = pack_rbg(scale_rgb(rings[r2], RING_SCALE[r2]), brightness);
     }
+
 
     tx_buf1_[17] = 0xFFFFFFFF;
     tx_buf2_[17] = 0xFFFFFFFF;

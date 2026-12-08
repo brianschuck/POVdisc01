@@ -1,6 +1,8 @@
 #pragma once
-#include "polar_canvas.h"
+
+#include <cstdint>
 #include <ctime>
+#include "polar_canvas.h"
 
 struct DisplayState {
     struct tm local_time{};
@@ -8,19 +10,28 @@ struct DisplayState {
     uint32_t rpm = 0;
 };
 
+enum class SlideType {
+    ANALOG_CLOCK,
+    DIGITAL_CLOCK,
+    IMAGE
+};
+
+struct PlaylistItem {
+    SlideType type;
+    const RGB (*image_data)[NUM_VIRTUAL_RINGS]; // 2D [360][32] image array pointer
+    uint32_t duration_ms;
+};
+
 class SceneManager {
 public:
     void update(uint32_t now_ms, int current_deg, const DisplayState& state, PolarCanvas& canvas);
 
 private:
-    int current_scene_ = 0;
-    int last_rendered_scene_ = -1;
-    int last_rendered_sec_ = -1;
-    size_t gallery_index_ = 0;
-    int last_rendered_gallery_idx_ = -1;
-    uint32_t last_switch_ms_ = 0;
-
     void render_analog_clock(const DisplayState& state, PolarCanvas& canvas);
     void render_digital_clock(const DisplayState& state, PolarCanvas& canvas);
-    void render_gallery_image(PolarCanvas& canvas);
+    void render_image(const RGB (*img)[NUM_VIRTUAL_RINGS], PolarCanvas& canvas);
+
+    int last_slide_idx_ = -1;
+    int last_sec_ = -1;
 };
+

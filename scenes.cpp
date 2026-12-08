@@ -5,59 +5,91 @@
 #include "images/eagle2.h"
 #include "images/flyers.h"
 #include "images/phils.h"
+#include "images/vt.h"
+#include "images/nuka.h"
+#include "images/ow.h"
+#include "images/mortalk.h"
 // #include "images/second_pic.h"
 // #include "images/third_pic.h"
 
-// Type alias for a pointer to a 360x32 Polar Image in Flash
-using PolarImagePtr = const RGB (*)[NUM_VIRTUAL_RINGS];
 
-// --- 2. Add each image array name to this list ---
-static constexpr PolarImagePtr GALLERY_IMAGES[] = {
-    EAGLE2_IMAGE,
-    FLYERS_IMAGE,
-    PHILS_IMAGE,
-    // SECOND_PIC_IMAGE,
-    // THIRD_PIC_IMAGE,
-};
+namespace {
+    // Use 'const' instead of 'constexpr' so linker-resolved image pointers compile cleanly
+    const PlaylistItem PLAYLIST[] = {
+        { SlideType::ANALOG_CLOCK,  nullptr,              6000 }, // 8s Analog Clock
+        { SlideType::DIGITAL_CLOCK, nullptr,              6000 }, // 8s Digital Clock
+        { SlideType::IMAGE,         EAGLE2_IMAGE,           6000 }, // 6s Eagle
+        { SlideType::IMAGE,         VT_IMAGE,        6000 }, // 6s Vault-Tec Gear
+        { SlideType::IMAGE,         FLYERS_IMAGE,        6000 }, // 6s Flyers
+        { SlideType::IMAGE,         NUKA_IMAGE,        6000 }, // 6s Nuka-Cola Cap
+        { SlideType::IMAGE,         PHILS_IMAGE,        6000 }, // 6s Phils
+        { SlideType::IMAGE,         OW_IMAGE,        6000 }, // 6s Overwatch
+        { SlideType::IMAGE,         MORTALK_IMAGE,        6000 }, // 6s Mortal Kombat
+    };
 
-static constexpr size_t NUM_GALLERY_IMAGES = sizeof(GALLERY_IMAGES) / sizeof(GALLERY_IMAGES[0]);
-static constexpr uint32_t SCENE_DURATION_MS = 10000; // 10 seconds per scene
-static constexpr int NUM_SCENES = 3; // 0: Analog, 1: Digital+Date+RPM, 2: Image Gallery
+    constexpr int NUM_SLIDES = sizeof(PLAYLIST) / sizeof(PLAYLIST[0]);
+
+    uint32_t calc_total_cycle_ms() {
+        uint32_t sum = 0;
+        for (int i = 0; i < NUM_SLIDES; ++i) {
+            sum += PLAYLIST[i].duration_ms;
+        }
+        return sum;
+    }
+
+    const uint32_t TOTAL_CYCLE_MS = calc_total_cycle_ms();
+}
+
 
 void SceneManager::update(uint32_t now_ms, int current_deg, const DisplayState& state, PolarCanvas& canvas) {
-    if (now_ms - last_switch_ms_ >= SCENE_DURATION_MS) {
-        last_switch_ms_ = now_ms;
+    (void)current_deg;
 
-        // Advance to next gallery image each time we leave the image scene
-        if (current_scene_ == 2 && NUM_GALLERY_IMAGES > 0) {
-            gallery_index_ = (gallery_index_ + 1) % NUM_GALLERY_IMAGES;
+    // Find which slide in PLAYLIST[] corresponds to now_ms
+    uint32_t cycle_pos = now_ms % TOTAL_CYCLE_MS;
+    uint32_t accum = 0;
+    int slide_idx = 0;
+
+    for (int i = 0; i < NUM_SLIDES; ++i) {
+        accum += PLAYLIST[i].duration_ms;
+        if (cycle_pos < accum) {
+            slide_idx = i;
+            break;
         }
-
-        current_scene_ = (current_scene_ + 1) % NUM_SCENES;
     }
 
-    // Only redraw right at the 0-degree index mark to prevent mid-spin flicker
-    if (current_deg > 2) return;
+    const PlaylistItem& current = PLAYLIST[slide_idx];
+    bool slide_changed = (slide_idx != last_slide_idx_);
+    last_slide_idx_ = slide_idx;
 
-    if (current_scene_ == 0 || current_scene_ == 1) {
-        if (current_scene_ == last_rendered_scene_ && state.local_time.tm_sec == last_rendered_sec_) {
-            return;
+    if (current.type == SlideType::IMAGE) {
+        // Static images only need to be drawn once when switching to that slide!
+        if (slide_changed && current.image_data != nullptr) {
+            render_image(current.image_data, canvas);
         }
-        last_rendered_scene_ = current_scene_;
-        last_rendered_sec_   = state.local_time.tm_sec;
+        return;
+    }
 
-        if (current_scene_ == 0) render_analog_clock(state, canvas);
-        else                     render_digital_clock(state, canvas);
-    } else {
-        // Only blit when entering Scene 2 or when gallery_index_ changes
-        if (current_scene_ == last_rendered_scene_ && static_cast<int>(gallery_index_) == last_rendered_gallery_idx_) {
-            return;
+    // Clock slides redraw whenever the slide changes or the second ticks
+    int sec = state.time_valid ? state.local_time.tm_sec : -1;
+    if (slide_changed || sec != last_sec_) {
+        last_sec_ = sec;
+        if (current.type == SlideType::ANALOG_CLOCK) {
+            render_analog_clock(state, canvas);
+        } else {
+            render_digital_clock(state, canvas);
         }
-        last_rendered_scene_       = current_scene_;
-        last_rendered_gallery_idx_ = static_cast<int>(gallery_index_);
-        render_gallery_image(canvas);
     }
 }
+
+void SceneManager::render_image(const RGB (*img)[NUM_VIRTUAL_RINGS], PolarCanvas& canvas) {
+    for (int deg = 0; deg < 360; ++deg) {
+        for (int ring = 0; ring < NUM_VIRTUAL_RINGS; ++ring) {
+            canvas.set_pixel(deg, ring, img[deg][ring]);
+        }
+    }
+}
+
+
 
 void SceneManager::render_analog_clock(const DisplayState& state, PolarCanvas& canvas) {
     canvas.clear();
@@ -119,10 +151,10 @@ void SceneManager::render_digital_clock(const DisplayState& state, PolarCanvas& 
 }
 
 
-void SceneManager::render_gallery_image(PolarCanvas& canvas) {
-    if (NUM_GALLERY_IMAGES == 0) {
-        canvas.clear();
-        return;
-    }
-    canvas.blit_polar_image(GALLERY_IMAGES[gallery_index_]);
-}
+// void SceneManager::render_gallery_image(PolarCanvas& canvas) {
+//     if (NUM_GALLERY_IMAGES == 0) {
+//         canvas.clear();
+//         return;
+//     }
+//     canvas.blit_polar_image(GALLERY_IMAGES[gallery_index_]);
+// }
