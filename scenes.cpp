@@ -9,6 +9,8 @@
 #include "images/nuka.h"
 #include "images/ow.h"
 #include "images/mortalk.h"
+//#include  "images/moon.h"
+#include  "images/usmc.h"
 // #include "images/second_pic.h"
 // #include "images/third_pic.h"
 
@@ -25,6 +27,8 @@ namespace {
         { SlideType::IMAGE,         PHILS_IMAGE,        6000 }, // 6s Phils
         { SlideType::IMAGE,         OW_IMAGE,        6000 }, // 6s Overwatch
         { SlideType::IMAGE,         MORTALK_IMAGE,        6000 }, // 6s Mortal Kombat
+        //{ SlideType::IMAGE,         MOON_IMAGE,        6000 }, // 6s Moon
+        { SlideType::IMAGE,         USMC_IMAGE,        6000 }, // 6s USMC
     };
 
     constexpr int NUM_SLIDES = sizeof(PLAYLIST) / sizeof(PLAYLIST[0]);
