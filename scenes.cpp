@@ -9,8 +9,10 @@
 #include "images/nuka.h"
 #include "images/ow.h"
 #include "images/mortalk.h"
+#include "unit_circle_scene.h"
 //#include  "images/moon.h"
 #include  "images/usmc.h"
+#include "solar_system_scene.h"
 // #include "images/second_pic.h"
 // #include "images/third_pic.h"
 
@@ -21,8 +23,10 @@ namespace {
         { SlideType::ANALOG_CLOCK,  nullptr,              6000 }, // 8s Analog Clock
         { SlideType::DIGITAL_CLOCK, nullptr,              6000 }, // 8s Digital Clock
         { SlideType::IMAGE,         EAGLE2_IMAGE,           6000 }, // 6s Eagle
+        { SlideType::UNIT_CIRCLE,   nullptr,              20000 },
         { SlideType::IMAGE,         VT_IMAGE,        6000 }, // 6s Vault-Tec Gear
         { SlideType::IMAGE,         FLYERS_IMAGE,        6000 }, // 6s Flyers
+        { SlideType::SOLAR_SYSTEM,  nullptr,              12000 },
         { SlideType::IMAGE,         NUKA_IMAGE,        6000 }, // 6s Nuka-Cola Cap
         { SlideType::IMAGE,         PHILS_IMAGE,        6000 }, // 6s Phils
         { SlideType::IMAGE,         OW_IMAGE,        6000 }, // 6s Overwatch
@@ -48,32 +52,52 @@ namespace {
 void SceneManager::update(uint32_t now_ms, int current_deg, const DisplayState& state, PolarCanvas& canvas) {
     (void)current_deg;
 
-    // Find which slide in PLAYLIST[] corresponds to now_ms
+    // Find which slide in PLAYLIST[] corresponds to now_ms, AND how long it's been running
     uint32_t cycle_pos = now_ms % TOTAL_CYCLE_MS;
-    uint32_t accum = 0;
+    uint32_t slide_start_accum = 0;
     int slide_idx = 0;
 
     for (int i = 0; i < NUM_SLIDES; ++i) {
-        accum += PLAYLIST[i].duration_ms;
-        if (cycle_pos < accum) {
+        if (cycle_pos < slide_start_accum + PLAYLIST[i].duration_ms) {
             slide_idx = i;
             break;
         }
+        slide_start_accum += PLAYLIST[i].duration_ms;
     }
+
+    uint32_t slide_elapsed_ms = cycle_pos - slide_start_accum;
 
     const PlaylistItem& current = PLAYLIST[slide_idx];
     bool slide_changed = (slide_idx != last_slide_idx_);
     last_slide_idx_ = slide_idx;
 
+    // 1. Static Images
     if (current.type == SlideType::IMAGE) {
-        // Static images only need to be drawn once when switching to that slide!
         if (slide_changed && current.image_data != nullptr) {
             render_image(current.image_data, canvas);
         }
         return;
     }
 
-    // Clock slides redraw whenever the slide changes or the second ticks
+    // 2. Solar System (5s spin + 7s locked on live planetary positions)
+    if (current.type == SlideType::SOLAR_SYSTEM) {
+        if (slide_changed || (now_ms - last_anim_ms_) >= 33) {
+            last_anim_ms_ = now_ms;
+            SolarSystemScene::render(slide_elapsed_ms, state, canvas);
+        }
+        return;
+    }
+
+    // 3. Unit Circle
+    if (current.type == SlideType::UNIT_CIRCLE) {
+        if (slide_changed || (now_ms - last_anim_ms_) >= 33) {
+            last_anim_ms_ = now_ms;
+            UnitCircleScene::render(now_ms, canvas);
+        }
+        return;
+    }
+
+    // 4. Clock Slides (redraw once per second)
     int sec = state.time_valid ? state.local_time.tm_sec : -1;
     if (slide_changed || sec != last_sec_) {
         last_sec_ = sec;
@@ -84,6 +108,7 @@ void SceneManager::update(uint32_t now_ms, int current_deg, const DisplayState& 
         }
     }
 }
+
 
 void SceneManager::render_image(const RGB (*img)[NUM_VIRTUAL_RINGS], PolarCanvas& canvas) {
     for (int deg = 0; deg < 360; ++deg) {

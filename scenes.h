@@ -13,6 +13,8 @@ struct DisplayState {
 enum class SlideType {
     ANALOG_CLOCK,
     DIGITAL_CLOCK,
+    UNIT_CIRCLE,
+    SOLAR_SYSTEM,
     IMAGE
 };
 
@@ -31,6 +33,7 @@ private:
     void render_digital_clock(const DisplayState& state, PolarCanvas& canvas);
     void render_image(const RGB (*img)[NUM_VIRTUAL_RINGS], PolarCanvas& canvas);
 
+    uint32_t last_anim_ms_ = 0;
     int last_slide_idx_ = -1;
     int last_sec_ = -1;
 };
