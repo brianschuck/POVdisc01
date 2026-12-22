@@ -110,12 +110,37 @@ public:
                 canvas.set_pixel(disc_deg, p.ring, {255, 255, 255});
             }
 
-            // Draw Earth's Moon orbiting on ring 13
+                        // Draw Earth's Moon orbiting closely around Earth (epicycle around Earth's position)
             if (p.has_moon) {
-                double moon_offset = (d_j2000 * 13.176396) - (38.0 * 360.0 * remaining_frac);
-                int moon_disc = math_to_disc_deg(normalize_deg(anim_math_deg + moon_offset));
-                canvas.set_pixel(moon_disc, p.ring + 1, {210, 210, 220});
+                constexpr double DEG2RAD = 0.017453292519943295;
+                constexpr double RAD2DEG = 57.29577951308232;
+
+                // Earth's current angle & Cartesian coordinates (in ring units)
+                double earth_rad = anim_math_deg * DEG2RAD;
+                double ex = p.ring * cos(earth_rad);
+                double ey = p.ring * sin(earth_rad);
+
+                // Moon's angle around Earth (~13.176 deg/day; spins 12x during the 5s animation)
+                double M_moon = (134.963 + 13.064993 * d_j2000) * DEG2RAD;
+                double true_moon_lon = 218.316 + (13.176396 * d_j2000) + 6.289 * sin(M_moon);
+
+                double moon_angle_deg = normalize_deg(true_moon_lon - (12.0 * 360.0 * remaining_frac));
+                double moon_rad = moon_angle_deg * DEG2RAD;
+
+                // Orbit radius of 2.2 virtual rings around Earth (keeps clear of Venus at 9 & Mars at 15)
+                constexpr double MOON_ORBIT_R = 2.2;
+                double mx = ex + MOON_ORBIT_R * cos(moon_rad);
+                double my = ey + MOON_ORBIT_R * sin(moon_rad);
+
+                // Convert Moon's resulting (mx, my) back to polar (ring, disc_deg)
+                int moon_ring = static_cast<int>(sqrt(mx * mx + my * my) + 0.5);
+                if (moon_ring >= 0 && moon_ring < NUM_VIRTUAL_RINGS) {
+                    int moon_math_deg = normalize_deg(atan2(my, mx) * RAD2DEG);
+                    int moon_disc_deg = math_to_disc_deg(moon_math_deg);
+                    canvas.set_pixel(moon_disc_deg, moon_ring, {220, 225, 235});
+                }
             }
+
         }
     }
 
