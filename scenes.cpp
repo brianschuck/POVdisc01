@@ -23,10 +23,10 @@ namespace {
         { SlideType::ANALOG_CLOCK,  nullptr,              6000 }, // 8s Analog Clock
         { SlideType::DIGITAL_CLOCK, nullptr,              6000 }, // 8s Digital Clock
         { SlideType::IMAGE,         EAGLE2_IMAGE,           6000 }, // 6s Eagle
-        { SlideType::UNIT_CIRCLE,   nullptr,              20000 },
+        { SlideType::UNIT_CIRCLE,   nullptr,              18000 },
         { SlideType::IMAGE,         VT_IMAGE,        6000 }, // 6s Vault-Tec Gear
         { SlideType::IMAGE,         FLYERS_IMAGE,        6000 }, // 6s Flyers
-        { SlideType::SOLAR_SYSTEM,  nullptr,              12000 },
+        { SlideType::SOLAR_SYSTEM,  nullptr,              15000 },
         { SlideType::IMAGE,         NUKA_IMAGE,        6000 }, // 6s Nuka-Cola Cap
         { SlideType::IMAGE,         PHILS_IMAGE,        6000 }, // 6s Phils
         { SlideType::IMAGE,         OW_IMAGE,        6000 }, // 6s Overwatch

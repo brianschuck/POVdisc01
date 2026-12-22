@@ -46,7 +46,7 @@ public:
         };
 
         // 4. Ease-Out Animation Envelope (0..5000 ms = spin & decelerate; >=5000 ms = locked)
-        constexpr uint32_t SPIN_DURATION_MS = 5000;
+        constexpr uint32_t SPIN_DURATION_MS = 6000;
         bool is_locked = (slide_elapsed_ms >= SPIN_DURATION_MS);
         float progress = is_locked ? 1.0f : (static_cast<float>(slide_elapsed_ms) / SPIN_DURATION_MS);
 
