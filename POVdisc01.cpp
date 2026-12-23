@@ -18,7 +18,7 @@ constexpr uint ROW2_CLK  = 19;
 constexpr uint HALL_PIN  = 5;
 // Fine-tune mechanical angle between Row 1 and Row 2 (180.0f = exact opposite)
 // Try 180.5f or 179.5f (or 0.25f steps) until vertical spokes & text edges are razor-straight!
-constexpr float ROW2_ANGLE_OFFSET_DEG = 0.11f;
+constexpr float ROW2_ANGLE_OFFSET_DEG = 0.10f;
 
 
 volatile uint32_t last_hall_us      = 0;
