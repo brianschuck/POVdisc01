@@ -8,6 +8,7 @@ from polar_converter2 import (
     convert_image_to_polar,
     detect_circle_center,
     detect_content_center,
+    enhance_for_pov,
     sanitize_identifier,
 )
 
@@ -157,6 +158,21 @@ class PolarConverterApp:
             highlightthickness=0,
             command=lambda _: self.schedule_live_preview(),
         ).grid(row=5, column=1, sticky="w", padx=8)
+        
+             # Row 6: POV Enhance Toggle (Nuka-Cola sharpness & contrast boost)
+        self.enhance_var = tk.BooleanVar(value=True)
+        tk.Checkbutton(
+            form,
+            text="POV Enhance (Sharpen + Contrast + Anti-Bleed)",
+            variable=self.enhance_var,
+            bg="#1e1e1e",
+            fg="#9cdcfe",
+            selectcolor="#2d2d30",
+            activebackground="#1e1e1e",
+            activeforeground="#ffffff",
+            command=self.schedule_live_preview,
+        ).grid(row=6, column=1, sticky="w", padx=8, pady=4)
+
 
         # Preview Box
         self.preview_frame = tk.Frame(root, bg="#111111", width=220, height=220)
@@ -255,6 +271,10 @@ class PolarConverterApp:
         try:
             rgb_uint8 = self._cached_rgb
             h, w, _ = rgb_uint8.shape
+            rgb_uint8 = self._cached_rgb
+            if self.enhance_var.get():
+                rgb_uint8 = enhance_for_pov(rgb_uint8)
+            h, w, _ = rgb_uint8.shape
             pixels = rgb_uint8.astype(np.float32) / 255.0
 
             cx = (w - 1) / 2.0
@@ -334,6 +354,7 @@ class PolarConverterApp:
                 rotation_offset_deg=self.rot_var.get(),
                 auto_center=use_auto,
                 fit_circle_radius=use_fit,
+                pov_enhance=self.enhance_var.get(),
                 offset_x=self.offset_x_var.get(),
                 offset_y=self.offset_y_var.get(),
                 preview_path=out_preview,

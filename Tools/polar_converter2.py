@@ -4,7 +4,7 @@ import os
 import re
 import cv2
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image
 
 
 def sanitize_identifier(name: str) -> str:
@@ -12,6 +12,34 @@ def sanitize_identifier(name: str) -> str:
     if ident and ident[0].isdigit():
         ident = "_" + ident
     return ident.upper() or "POLAR_IMAGE"
+
+
+def enhance_for_pov(rgb_uint8: np.ndarray) -> np.ndarray:
+    """
+    Applies Nuka-Cola-style POV optimization:
+    1. Unsharp mask to keep text & edges razor-sharp under rotational persistence.
+    2. S-curve contrast stretch to eliminate muddy midtones / LED halation.
+    3. Saturation boost so colors stay vivid against white highlights.
+    """
+    # 1. Edge sharpening (Unsharp Mask)
+    blurred = cv2.GaussianBlur(rgb_uint8, (0, 0), sigmaX=2.0)
+    sharpened = cv2.addWeighted(rgb_uint8, 1.6, blurred, -0.6, 0)
+
+    # 2. Boost saturation in HSV space
+    hsv = cv2.cvtColor(sharpened, cv2.COLOR_RGB2HSV).astype(np.float32)
+    hsv[:, :, 1] = np.clip(hsv[:, :, 1] * 1.35, 0, 255)
+    saturated = cv2.cvtColor(hsv.astype(np.uint8), cv2.COLOR_HSV2RGB)
+
+    # 3. Contrast S-curve (pushes darks deeper, keeps bright whites crisp)
+    lut = np.arange(256, dtype=np.float32) / 255.0
+    # Smooth contrast curve centered around 0.5
+    lut = np.where(
+        lut < 0.5,
+        0.5 * np.power(2.0 * lut, 1.35),
+        1.0 - 0.5 * np.power(2.0 * (1.0 - lut), 1.35),
+    )
+    lut_u8 = np.round(np.clip(lut * 255.0, 0, 255)).astype(np.uint8)
+    return cv2.LUT(saturated, lut_u8)
 
 
 def detect_circle_center(rgb_uint8: np.ndarray):
@@ -38,9 +66,7 @@ def detect_circle_center(rgb_uint8: np.ndarray):
     )
 
     if circles is not None:
-        # Pick the strongest / largest prominent circle near the middle
         circles = np.round(circles[0, :]).astype("int")
-        # Sort by radius descending so we lock onto the main outer circular border
         circles = sorted(circles, key=lambda c: c[2], reverse=True)
         cx, cy, r = circles[0]
         return float(cx), float(cy), float(r)
@@ -68,13 +94,14 @@ def convert_image_to_polar(
     array_name: str = None,
     angle_steps: int = 360,
     num_rings: int = 32,
-    hub_ratio: float = 0.15,
+    hub_ratio: float = 0.0,
     rotation_offset_deg: float = 0.0,
     gamma: float = 2.2,
     auto_center: bool = False,
     offset_x: float = 0.0,
     offset_y: float = 0.0,
     fit_circle_radius: bool = False,
+    pov_enhance: bool = False,
     preview_path: str = None,
 ):
     img = Image.open(input_path).convert("RGBA")
@@ -85,7 +112,6 @@ def convert_image_to_polar(
 
     w, h = img.size
     rgb_uint8 = np.asarray(img, dtype=np.uint8)
-    pixels = rgb_uint8.astype(np.float32) / 255.0
 
     # Default geometric center of the image
     cx = (w - 1) / 2.0
@@ -109,6 +135,13 @@ def convert_image_to_polar(
             else:
                 print("[Auto-Center] Could not detect features; using image center.")
 
+    # Apply Nuka-style contrast/sharpness boost if requested
+    if pov_enhance:
+        rgb_uint8 = enhance_for_pov(rgb_uint8)
+        print("[POV-Enhance] Applied edge sharpening, saturation boost, and S-curve contrast.")
+
+    pixels = rgb_uint8.astype(np.float32) / 255.0
+
     # Apply any manual pixel nudges
     cx += offset_x
     cy += offset_y
@@ -118,27 +151,34 @@ def convert_image_to_polar(
     # Polar grid: [angle_steps][num_rings][3]
     polar_rgb = np.zeros((angle_steps, num_rings, 3), dtype=np.uint8)
 
+    # 3x3 supersampling offsets within each (deg, ring) polar cell to prevent aliasing
+    sub_offsets = (-0.33, 0.0, 0.33)
+
     for deg in range(angle_steps):
-        # 0° = 12 o'clock (top: x=0, y=-1), increasing clockwise
-        theta = math.radians(deg + rotation_offset_deg)
-        sin_t = math.sin(theta)
-        cos_t = math.cos(theta)
-
         for ring in range(num_rings):
-            # Map ring 0..(num_rings-1) from hub_ratio..1.0 of max_radius
-            norm_r = hub_ratio + (1.0 - hub_ratio) * (ring / float(num_rings - 1))
-            r_px = norm_r * (max_radius - 1.0)
+            accum = np.zeros(3, dtype=np.float32)
+            samples = 0
 
-            px = int(round(cx + r_px * sin_t))
-            py = int(round(cy - r_px * cos_t))
+            for d_off in sub_offsets:
+                theta = math.radians(deg + d_off + rotation_offset_deg)
+                sin_t = math.sin(theta)
+                cos_t = math.cos(theta)
 
-            # If shifted center pushes sample outside original image bounds, treat as black (off)
-            if 0 <= px < w and 0 <= py < h:
-                rgb = pixels[py, px]
-                corrected = np.power(np.clip(rgb, 0.0, 1.0), gamma) * 255.0
-                polar_rgb[deg, ring] = np.round(corrected).astype(np.uint8)
-            else:
-                polar_rgb[deg, ring] = (0, 0, 0)
+                for r_off in sub_offsets:
+                    r_idx = max(0.0, min(float(num_rings - 1), ring + r_off))
+                    norm_r = hub_ratio + (1.0 - hub_ratio) * (r_idx / float(num_rings - 1))
+                    r_px = norm_r * (max_radius - 1.0)
+
+                    px = int(round(cx + r_px * sin_t))
+                    py = int(round(cy - r_px * cos_t))
+
+                    if 0 <= px < w and 0 <= py < h:
+                        accum += pixels[py, px]
+                    samples += 1
+
+            avg_rgb = accum / float(samples)
+            corrected = np.power(np.clip(avg_rgb, 0.0, 1.0), gamma) * 255.0
+            polar_rgb[deg, ring] = np.round(corrected).astype(np.uint8)
 
     if not array_name:
         base = os.path.splitext(os.path.basename(input_path))[0]
@@ -174,7 +214,7 @@ def convert_image_to_polar(
         for y in range(sim_size):
             for x in range(sim_size):
                 dx = x - sc
-                dy = sc - y  # +Y is up (12 o'clock)
+                dy = sc - y
                 dist = math.hypot(dx, dy) / sc
                 if hub_ratio <= dist <= 1.0:
                     ang = int(round(math.degrees(math.atan2(dx, dy)))) % angle_steps
@@ -190,11 +230,12 @@ if __name__ == "__main__":
     parser.add_argument("input", help="Input image path (PNG, JPG, BMP, etc.)")
     parser.add_argument("-o", "--output", default="images/custom_image.h", help="Output .h header path")
     parser.add_argument("-n", "--name", default=None, help="C++ array variable name (default: derived from filename)")
-    parser.add_argument("--hub-ratio", type=float, default=0.15, help="Center hub dead-zone ratio 0.0..0.5 (default: 0.15)")
+    parser.add_argument("--hub-ratio", type=float, default=0.0, help="Center hub dead-zone ratio 0.0..0.5 (default: 0.0)")
     parser.add_argument("--rotate", type=float, default=0.0, help="Rotation offset in degrees (default: 0)")
     parser.add_argument("--gamma", type=float, default=2.2, help="LED gamma correction (default: 2.2)")
     parser.add_argument("--auto-center", action="store_true", help="Automatically detect circular center via OpenCV")
     parser.add_argument("--fit-radius", action="store_true", help="Scale outer LED ring to match detected circle radius")
+    parser.add_argument("--pov-enhance", action="store_true", help="Boost sharpness, saturation, and contrast for POV LEDs")
     parser.add_argument("--offset-x", type=float, default=0.0, help="Manual horizontal center shift in pixels (+right, -left)")
     parser.add_argument("--offset-y", type=float, default=0.0, help="Manual vertical center shift in pixels (+down, -up)")
     parser.add_argument("--preview", default=None, help="Optional output PNG path to preview the polar mapping")
@@ -211,5 +252,6 @@ if __name__ == "__main__":
         offset_x=args.offset_x,
         offset_y=args.offset_y,
         fit_circle_radius=args.fit_radius,
+        pov_enhance=args.pov_enhance,
         preview_path=args.preview,
-    )
+        )

@@ -1,0 +1,122 @@
+#include <cmath>
+#include <cstdio>
+#include "pico/stdlib.h"
+#include "hardware/gpio.h"
+#include "hardware/timer.h"
+#include "dotstar_driver.h"
+#include "polar_canvas.h"
+
+constexpr uint ROW1_DATA = 2;
+constexpr uint ROW1_CLK  = 3;
+constexpr uint ROW2_DATA = 18;
+constexpr uint ROW2_CLK  = 19;
+constexpr uint HALL_PIN  = 5;
+
+volatile uint32_t last_hall_us       = 0;
+volatile uint32_t filtered_period_us = 0;
+
+void on_hall_trigger(uint gpio, uint32_t events) {
+    if (gpio == HALL_PIN) {
+        uint32_t now = time_us_32();
+        uint32_t dt  = now - last_hall_us;
+        if (dt > 5000) {
+            if (last_hall_us != 0 && dt < 500000) {
+                if (filtered_period_us == 0) {
+                    filtered_period_us = dt;
+                } else {
+                    filtered_period_us = (filtered_period_us * 7 + dt) >> 3;
+                }
+            }
+            last_hall_us = now;
+        }
+    }
+}
+
+int main() {
+    stdio_init_all();
+
+    DualDotStarDriver leds;
+    leds.init(ROW1_DATA, ROW1_CLK, ROW2_DATA, ROW2_CLK);
+
+    gpio_init(HALL_PIN);
+    gpio_set_dir(HALL_PIN, GPIO_IN);
+    gpio_pull_up(HALL_PIN);
+    gpio_set_irq_enabled_with_callback(HALL_PIN, GPIO_IRQ_EDGE_FALL, true, &on_hall_trigger);
+
+    PolarCanvas canvas;
+    RGB physical_rings[NUM_VIRTUAL_RINGS]{};
+
+    // Sweep signed offsets from -2.00° to +2.00° in 0.25° increments (17 steps)
+    constexpr float MIN_OFFSET_DEG  = -2.00f;
+    constexpr float STEP_DEG        = 0.25f;
+    constexpr int   NUM_STEPS       = 17;
+    constexpr uint32_t STEP_HOLD_MS = 2000; // 2 seconds per test value
+
+    int last_step_idx = -1;
+    int last_rendered_deg = -1;
+    float active_offset_deg = 0.0f;
+
+    while (true) {
+        uint32_t hall_t0 = last_hall_us;
+        uint32_t period  = filtered_period_us;
+        uint32_t now_us  = time_us_32();
+        uint32_t elapsed = now_us - hall_t0;
+        uint32_t now_ms  = to_ms_since_boot(get_absolute_time());
+
+        if (period > 0 && period < 500000 && elapsed < (period * 2)) {
+            int step_idx = (now_ms / STEP_HOLD_MS) % NUM_STEPS;
+
+            // Rebuild canvas only when stepping to a new offset value
+            if (step_idx != last_step_idx) {
+                last_step_idx = step_idx;
+                active_offset_deg = MIN_OFFSET_DEG + (step_idx * STEP_DEG);
+
+                canvas.clear({0, 0, 0});
+
+                // 1. Primary Alignment Vernier Spoke at 90° (3 o'clock) & 270° (9 o'clock)
+                //    Even rings = Row 1, Odd rings = Row 2.
+                //    When active_offset_deg matches your physical blade error, this line snaps razor-straight!
+                canvas.draw_spoke(90,  2, 22, 1, {255, 255, 255});
+                canvas.draw_spoke(270, 2, 22, 1, {0, 220, 255});
+
+                // Reference ring separating the alignment spoke from the numeric readout
+                canvas.draw_ring(23, {30, 30, 45});
+
+                // 2. Print the current signed offset (e.g., "+0.50" or "-0.75") on the top & bottom arcs
+                char label[16];
+                snprintf(label, sizeof(label), "%+.2f", active_offset_deg);
+                canvas.draw_arc_text(label, 0,   25, 3, 7, 2, {255, 220, 40}, true);
+                canvas.draw_arc_text(label, 180, 25, 3, 7, 2, {255, 220, 40}, false);
+
+                // Also echo to USB serial if connected
+                printf("Testing Row 2 offset: %+.2f deg\n", active_offset_deg);
+            }
+
+            int cw_deg = static_cast<int>(((elapsed % period) * 360ULL) / period);
+            int deg1   = (359 - cw_deg + 360) % 360;
+
+            if (deg1 != last_rendered_deg) {
+                last_rendered_deg = deg1;
+
+                // Decompose total angle (180.0° + active_offset_deg) into:
+                //   - Whole degrees (deg2)
+                //   - Positive sub-degree microsecond delay (0 .. 1.0 deg) for row2_delay_us
+                float total_deg2 = static_cast<float>(deg1) + 180.0f + active_offset_deg;
+                while (total_deg2 < 0.0f) total_deg2 += 360.0f;
+
+                int whole_deg2 = static_cast<int>(floorf(total_deg2)) % 360;
+                float frac_deg = total_deg2 - floorf(total_deg2); // Always in [0.0, 1.0)
+
+                // Convert fractional degree into exact microseconds at current RPM
+                uint32_t sub_deg_us = static_cast<uint32_t>((frac_deg * static_cast<float>(period)) / 360.0f);
+
+                canvas.sample_physical_blades(deg1, whole_deg2, physical_rings);
+                leds.show_interleaved(physical_rings, 22, sub_deg_us);
+            }
+        } else {
+            // Waiting for spin-up: solid green on Row 1 LED 0
+            leds.show_solid_status({0, 255, 0});
+            sleep_ms(50);
+        }
+    }
+}
