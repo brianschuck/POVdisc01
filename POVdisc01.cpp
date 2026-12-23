@@ -9,6 +9,7 @@
 #include "polar_canvas.h"
 #include "scenes.h"
 #include "hardware/sync.h"
+#include <cmath>
 
 constexpr uint ROW1_DATA = 2;
 constexpr uint ROW1_CLK  = 3;
@@ -17,7 +18,7 @@ constexpr uint ROW2_CLK  = 19;
 constexpr uint HALL_PIN  = 5;
 // Fine-tune mechanical angle between Row 1 and Row 2 (180.0f = exact opposite)
 // Try 180.5f or 179.5f (or 0.25f steps) until vertical spokes & text edges are razor-straight!
-constexpr float ROW2_ANGLE_OFFSET_DEG = 0.25f;
+constexpr float ROW2_ANGLE_OFFSET_DEG = 0.10f;
 
 
 volatile uint32_t last_hall_us      = 0;
@@ -152,12 +153,24 @@ int main() {
                 // If Row 2 is +180.5° (or -179.5°) from Row 1:
                 // Use deg2 = (deg1 + 180) % 360 with delay = period / 720 (+0.5°)
                 // OR if Row 2 is at +179.5°, use deg2 = (deg1 + 179) % 360 with delay = period / 720
+
+                //int deg2 = (deg1 + 180) % 360;
+                //uint32_t half_deg_us = period / 720; // ~42 µs = exact 0.5° stagger
+
+                //float total_deg2 = static_cast<float>(deg1) + 180.0f + ROW2_ANGLE_OFFSET_DEG;
+                //while (total_deg2 < 0.0f) total_deg2 += 360.0f;
+
+                ////int deg2 = static_cast<int>(floorf(total_deg2)) % 360;
+                ////uint32_t sub_deg_us = static_cast<uint32_t>(((total_deg2 - floorf(total_deg2)) * period) / 360.0f);
+
                 int deg2 = (deg1 + 180) % 360;
-                uint32_t half_deg_us = period / 720; // ~42 µs = exact 0.5° stagger
+                uint32_t sub_deg_us = static_cast<uint32_t>((ROW2_ANGLE_OFFSET_DEG * period) / 360.0f);
+
 
                 scenes.update(now_ms, deg1, state, canvas);
                 canvas.sample_physical_blades(deg1, deg2, physical_rings);
-                leds.show_interleaved(physical_rings, 18, half_deg_us);
+                //leds.show_interleaved(physical_rings, 18, half_deg_us);
+                leds.show_interleaved(physical_rings, 18, sub_deg_us);
             }
         } else {
             if (state.time_valid) leds.show_solid_status({0, 255, 0});
